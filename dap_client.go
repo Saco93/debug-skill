@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	godap "github.com/google/go-dap"
 )
@@ -26,6 +27,24 @@ func newDAPClient(addr string) (*DAPClient, error) {
 		return nil, fmt.Errorf("connecting to DAP server at %s: %w", addr, err)
 	}
 	return newDAPClientFromRWC(conn), nil
+}
+
+// newDAPClientWithRetry waits for an adapter that starts asynchronously, while
+// preserving the first successful TCP connection as the real DAP session.
+func newDAPClientWithRetry(addr string, timeout time.Duration) (*DAPClient, error) {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for {
+		client, err := newDAPClient(addr)
+		if err == nil {
+			return client, nil
+		}
+		lastErr = err
+		if time.Now().After(deadline) {
+			return nil, lastErr
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 // newDAPClientFromRWC creates a new DAPClient with the given ReadWriteCloser.

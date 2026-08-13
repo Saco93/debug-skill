@@ -71,7 +71,8 @@ type Daemon struct {
 	lastDebugArgs json.RawMessage
 
 	// Adapter address and config for child session creation (js-debug multi-session)
-	adapterAddr string
+	adapterAddr       string
+	terminateDebuggee bool
 	// sessionBreaks and sessionExceptionFilters are accessed from handler methods
 	// serialized by cmdMu. Interrupt commands (pause, stop) don't modify them.
 	// d.client is guarded by clientMu for pointer swaps (readLoop↔handlers).
@@ -539,11 +540,12 @@ func (d *Daemon) handleDebug(rawArgs json.RawMessage) *Response {
 	if b, ok := backend.(*debugpyBackend); ok && args.Python != "" {
 		b.python = args.Python
 	}
-	d.backend = backend
 	d.stopSession() // clean up any previous session
+	d.backend = backend
 
 	isRemote := args.Attach != ""
 	isPID := args.PID > 0
+	d.terminateDebuggee = !isRemote && !isPID
 
 	if isPID {
 		// PID attach: spawn local adapter, connect, initialize, then attach with PID args
@@ -564,7 +566,18 @@ func (d *Daemon) handleDebug(rawArgs json.RawMessage) *Response {
 			return errResponsef("PID attach: %v", err)
 		}
 	} else if isRemote {
-		// Connect directly to the remote DAP server
+		host, portStr, splitErr := net.SplitHostPort(args.Attach)
+		if splitErr != nil {
+			return errResponsef("invalid attach address %q: %v", args.Attach, splitErr)
+		}
+		remotePort, _ := strconv.Atoi(portStr)
+		attachArgs, err := backend.RemoteAttachArgs(host, remotePort)
+		if err != nil {
+			return errResponsef("preparing attach: %v", err)
+		}
+
+		// Connect directly to the remote DAP server after validating that the
+		// selected backend supports this attach mode.
 		client, err := newDAPClient(args.Attach)
 		if err != nil {
 			return errResponsef("connecting to %s: %v", args.Attach, err)
@@ -577,17 +590,6 @@ func (d *Daemon) handleDebug(rawArgs json.RawMessage) *Response {
 			return errResponse(err.Error())
 		}
 
-		host, portStr, splitErr := net.SplitHostPort(args.Attach)
-		if splitErr != nil {
-			d.stopSession()
-			return errResponsef("invalid attach address %q: %v", args.Attach, splitErr)
-		}
-		remotePort, _ := strconv.Atoi(portStr)
-		attachArgs, err := backend.RemoteAttachArgs(host, remotePort)
-		if err != nil {
-			d.stopSession()
-			return errResponsef("preparing attach: %v", err)
-		}
 		if err := d.client.AttachRequestWithArgs(attachArgs); err != nil {
 			d.stopSession()
 			return errResponsef("attach: %v", err)
@@ -1274,9 +1276,10 @@ func (d *Daemon) stopSession() {
 	d.client = nil
 	d.clientMu.Unlock()
 	if c != nil {
-		_ = c.DisconnectRequest(true)
+		_ = c.DisconnectRequest(d.terminateDebuggee)
 		c.Close()
 	}
+	d.terminateDebuggee = false
 	cmd := d.adapterCmd
 	d.adapterCmd = nil
 	if cmd != nil && cmd.Process != nil {
@@ -1318,11 +1321,22 @@ func (d *Daemon) startAdapter(backend Backend) error {
 	}
 	d.adapterCmd = cmd
 	d.adapterAddr = addr
-	client, err := newDAPClient(addr)
-	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return fmt.Errorf("connecting to adapter: %w", err)
+	var client *DAPClient
+	if backend.TransportMode() == "stdio" {
+		stdioBackend, ok := backend.(StdioBackend)
+		if !ok || stdioBackend.Stdio() == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return fmt.Errorf("connecting to adapter: stdio backend did not provide a transport")
+		}
+		client = newDAPClientFromRWC(stdioBackend.Stdio())
+	} else {
+		client, err = newDAPClientWithRetry(addr, 10*time.Second)
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return fmt.Errorf("connecting to adapter: %w", err)
+		}
 	}
 	d.setClient(client)
 	d.expectCh = make(chan godap.Message, 64)
@@ -1449,21 +1463,34 @@ func (d *Daemon) awaitStopResult(contextLines int) *Response {
 // parseBreakpointSpec parses "file:line[:condition]" into a Breakpoint.
 // File is resolved to absolute path. Empty trailing condition is ignored.
 func parseBreakpointSpec(spec string) (Breakpoint, error) {
-	parts := strings.SplitN(spec, ":", 3)
-	if len(parts) < 2 {
-		return Breakpoint{}, fmt.Errorf("invalid breakpoint spec %q: expected file:line[:condition]", spec)
+	var file, condition string
+	var line int
+	foundLine := false
+	for index := strings.IndexByte(spec, ':'); index >= 0; {
+		remainder := spec[index+1:]
+		lineText, possibleCondition, _ := strings.Cut(remainder, ":")
+		parsedLine, err := strconv.Atoi(lineText)
+		if err == nil {
+			file = spec[:index]
+			line = parsedLine
+			condition = strings.TrimSpace(possibleCondition)
+			foundLine = true
+			break
+		}
+		next := strings.IndexByte(remainder, ':')
+		if next < 0 {
+			break
+		}
+		index += next + 1
 	}
-	line, err := strconv.Atoi(parts[1])
-	if err != nil {
+	if !foundLine {
+		if !strings.Contains(spec, ":") {
+			return Breakpoint{}, fmt.Errorf("invalid breakpoint spec %q: expected file:line[:condition]", spec)
+		}
 		return Breakpoint{}, fmt.Errorf("invalid breakpoint spec %q: line must be a number", spec)
 	}
-	file := parts[0]
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
-	}
-	var condition string
-	if len(parts) == 3 {
-		condition = strings.TrimSpace(parts[2])
 	}
 	return Breakpoint{File: file, Line: line, Condition: condition}, nil
 }

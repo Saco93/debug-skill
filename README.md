@@ -131,6 +131,9 @@ dap debug server.js --break server.js:10
 # Rust / C / C++
 dap debug hello.rs --break hello.rs:4
 
+# C# (builds the containing .csproj in Debug configuration)
+dap debug src/Program.cs --break src/Program.cs:12
+
 # Attach to a remote debugger (e.g. debugpy in a container)
 dap debug --attach container:5678 --backend debugpy --break handler.py:20
 
@@ -170,13 +173,16 @@ socket path), `--context-lines <int>` (lines of source context)
 | Go                 | dlv (Delve) |      yes      |
 | Node.js/TypeScript | js-debug    |      yes      |
 | Rust / C / C++     | lldb-dap    |      yes      |
+| C#                  | netcoredbg  |      yes      |
 
-Backend is inferred from the file extension. Override with `--backend <name>`.
+Backend is inferred from the source file extension. Override with `--backend <name>`. C# source and `.csproj` inputs
+are built with the .NET SDK in Debug configuration before launch; launch a pre-built managed `.dll` with
+`--backend netcoredbg`.
 
 ### How It Works
 
 ```
-dap <cmd>  →  Unix socket  →  Daemon  →  DAP protocol  →  debugpy / dlv / js-debug / lldb-dap  →  your program
+dap <cmd>  →  Unix socket  →  Daemon  →  DAP protocol  →  debugpy / dlv / js-debug / lldb-dap / netcoredbg  →  your program
 ```
 
 The daemon starts automatically on `dap debug` and shuts down on `dap stop` (or after 10 min idle). It's invisible — you

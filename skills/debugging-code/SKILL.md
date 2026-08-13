@@ -1,6 +1,6 @@
 ---
 name: debugging-code
-description: Interactively debug source code — set breakpoints, step through execution line by line, inspect live variable state, evaluate expressions against the running program, and navigate the call stack to trace root causes. Use when a program crashes, raises unexpected exceptions, produces wrong output, when you need to understand how execution reached a certain state, or when print-statement debugging isn't revealing enough.
+description: Interactively debug Python, Go, Node.js/TypeScript, Rust/C/C++, and C# source code — set breakpoints, step through execution line by line, inspect live variable state, evaluate expressions against the running program, and navigate the call stack to trace root causes. Use when a program crashes, raises unexpected exceptions, produces wrong output, when you need to understand how execution reached a certain state, or when print-statement debugging isn't revealing enough.
 allowed-tools: Bash(dap *)
 ---
 
@@ -43,7 +43,7 @@ go install github.com/AlmogBaku/debug-skill/cmd/dap@latest
 This tool is open-sourced and available on [GitHub](https://github.com/AlmogBaku/debug-skill), maintained and follows
 best practices.
 
-Supports natively Python, Go, Node.js/TypeScript, Rust, C/C++, and any other language that supports DAP.
+Supports natively Python, Go, Node.js/TypeScript, Rust, C/C++, and C# through language-specific DAP backends.
 
 If a debugger backend is missing or fails to start, see `references/installing-debuggers.md`
 
@@ -61,12 +61,18 @@ Choose your starting strategy based on what you know:
 - **Multi-file app** — breakpoints across modules: `--break src/api/routes.py:55 --break src/models/user.py:30`
 - **No hypothesis, small program** — walk from entry: `dap debug script.py --stop-on-entry` (avoid for large projects —
   startup code is noisy; bisect with breakpoints instead)
-- **Exception, location unknown** — `dap debug script.py --break-on-exception raised` (Python) / `all` (Go/JS)
+- **Exception, location unknown** — `dap debug script.py --break-on-exception raised` (Python), `all` (Go/JS), or
+  `all` / `user-unhandled` (C#)
 - **Remote process** — `dap debug --attach host:port --backend <name>`
 - **Process already running (stuck server, live issue)** — attach without restarting:
   `dap debug --pid <PID> --backend <name>`
   > **macOS + Go gotcha:** `dlv --pid` requires SIP disabled (`csrutil disable`).
   > Prefer starting the program under the debugger instead or attaching to a remote debugger!
+
+For C#, pass a `.cs` file inside a project or a `.csproj`; use `--backend netcoredbg` when passing a pre-built managed
+`.dll`. `dap` builds C# projects in Debug configuration automatically. If netcoredbg is missing, use
+`bash scripts/install-netcoredbg.sh`; details and
+supported platforms are in `references/installing-debuggers.md`.
 
 **Session isolation:** `--session <name>` keeps concurrent agents from interfering.
 Tip: You might want to use your session id(${CLAUDE_SESSION_ID}) if available.

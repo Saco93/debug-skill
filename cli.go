@@ -52,6 +52,7 @@ Supported languages (auto-detected from file extension):
   .go              → dlv       (Go)
   .js / .ts        → js-debug  (Node.js / TypeScript)
   .rs / .c / .cpp  → lldb-dap  (Rust / C / C++)
+  .cs / .csproj    → netcoredbg (C# / .NET)
 
 Key concept — auto-context: every execution command (debug, continue, step)
 blocks until the program stops, then returns:
@@ -89,6 +90,7 @@ Best practices:
     locals, stack, output, exit_code, reason.`,
 		Example: `  dap debug app.py --break app.py:42
   dap debug main.go --break main.go:8
+  dap debug src/Program.cs --break src/Program.cs:12
   dap debug --attach localhost:5678 --backend debugpy`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -202,6 +204,7 @@ Blocks until the program hits a breakpoint or exits, then returns auto-context.`
   dap debug main.go --break main.go:8
   dap debug server.js --break server.js:15
   dap debug hello.rs --stop-on-entry
+  dap debug src/Program.cs --break src/Program.cs:12
   dap debug app.py -- --config prod.yaml --verbose
   dap debug --attach localhost:5678 --backend debugpy --break handler.py:15
   dap debug --pid 12345 --backend debugpy   # attach to running process`,
@@ -264,7 +267,7 @@ Blocks until the program hits a breakpoint or exits, then returns auto-context.`
 	cmd.Flags().Var(&breaks, "break", "Add a breakpoint (repeatable: --break a.py:10 or --break \"a.py:10:x > 5\")")
 	cmd.Flags().StringVar(&attach, "attach", "", "Attach to remote debugger at host:port")
 	cmd.Flags().IntVar(&pid, "pid", 0, "Attach to a running process by PID (requires --backend)")
-	cmd.Flags().StringVar(&backend, "backend", "", "Debugger backend (debugpy, dlv, js-debug, lldb-dap); auto-detected from file extension")
+	cmd.Flags().StringVar(&backend, "backend", "", "Debugger backend (debugpy, dlv, js-debug, lldb-dap, netcoredbg); auto-detected from file extension")
 	cmd.Flags().BoolVar(&stopOnEntry, "stop-on-entry", false, "Stop at first line")
 	cmd.Flags().StringVar(&python, "python", "", "Python interpreter for debugpy backend (default: $VIRTUAL_ENV/bin/python, else python3 on PATH)")
 	cmd.Flags().StringArrayVar(&exceptionFilters, "break-on-exception", nil,
@@ -273,7 +276,8 @@ Blocks until the program hits a breakpoint or exits, then returns auto-context.`
 			"  debugpy (Python): raised, uncaught, userUnhandled\n"+
 			"  dlv (Go):         all, uncaught\n"+
 			"  js-debug (Node):  all, uncaught\n"+
-			"  lldb-dap:         on-throw, on-catch")
+			"  lldb-dap:         on-throw, on-catch\n"+
+			"  netcoredbg (C#):  all, user-unhandled")
 
 	return cmd
 }

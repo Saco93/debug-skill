@@ -1,6 +1,6 @@
 {
   "name": "debugging-code",
-  "description": "Interactively debug source code — set breakpoints, step through execution, inspect live variables, evaluate expressions, and trace root causes.",
+  "description": "Interactively debug Python, Go, Node.js/TypeScript, Rust/C/C++, and C# — set breakpoints, step through execution, inspect live variables, evaluate expressions, and trace root causes.",
   "version": "1.1.2",
   "author": {
     "name": "Almog Baku"
@@ -16,6 +16,9 @@
     "nodejs",
     "typescript",
     "rust",
+    "csharp",
+    "dotnet",
+    "netcoredbg",
     "breakpoints",
     "debugger",
     "debug-adapter-protocol"

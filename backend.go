@@ -55,6 +55,10 @@ func normalizePort(port string) (withColon, bare string) {
 
 // Backend abstracts the debugger-specific logic for spawning a DAP server
 // and building launch/attach argument maps.
+type StdioBackend interface {
+	Stdio() io.ReadWriteCloser
+}
+
 type Backend interface {
 	Spawn(port string) (cmd *exec.Cmd, addr string, err error)
 	TransportMode() string
@@ -138,6 +142,8 @@ func DetectBackend(script string) Backend {
 		return &jsDebugBackend{}
 	case ".rs", ".c", ".cpp", ".cc":
 		return &lldbBackend{}
+	case ".cs", ".csproj":
+		return &netcoredbgBackend{}
 	default:
 		return &debugpyBackend{} // default to debugpy
 	}
@@ -154,8 +160,10 @@ func GetBackendByName(name string) (Backend, error) {
 		return &jsDebugBackend{}, nil
 	case "lldb", "lldb-dap":
 		return &lldbBackend{}, nil
+	case "netcoredbg", "coreclr":
+		return &netcoredbgBackend{}, nil
 	default:
-		return nil, fmt.Errorf("unknown backend %q — valid options: debugpy, dlv, js-debug, lldb-dap", name)
+		return nil, fmt.Errorf("unknown backend %q — valid options: debugpy, dlv, js-debug, lldb-dap, netcoredbg", name)
 	}
 }
 

@@ -1027,6 +1027,69 @@ func TestE2E_DebugGo_JSON(t *testing.T) {
 	}
 }
 
+// --- C# tests ---
+
+// TestE2E_DebugCSharp runs a full C# debug session via netcoredbg.
+func TestE2E_DebugCSharp(t *testing.T) {
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not installed")
+	}
+	if FindNetcoredbg() == "" {
+		t.Skip("netcoredbg not found")
+	}
+
+	env := newE2EEnv(t)
+	scriptPath := filepath.Join(projectRoot(t), "testdata", "csharp", "Program.cs")
+
+	// 1. Build the containing project and stop before z is assigned.
+	out, err := env.run("debug", scriptPath, "--break", scriptPath+":3")
+	if err != nil {
+		t.Fatalf("debug failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Stopped: breakpoint") {
+		t.Errorf("expected breakpoint stop, got:\n%s", out)
+	}
+	if !strings.Contains(out, "x (int) = 1") {
+		t.Errorf("expected x=1, got:\n%s", out)
+	}
+	if !strings.Contains(out, "y (int) = 2") {
+		t.Errorf("expected y=2, got:\n%s", out)
+	}
+
+	// 2. Step over the assignment and inspect z.
+	out, err = env.run("step")
+	if err != nil {
+		t.Fatalf("step failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Stopped: step") {
+		t.Errorf("expected step stop, got:\n%s", out)
+	}
+	if !strings.Contains(out, "z (int) = 3") {
+		t.Errorf("expected z=3, got:\n%s", out)
+	}
+
+	// 3. Evaluate a managed expression.
+	out, err = env.run("eval", "x + y + z")
+	if err != nil {
+		t.Fatalf("eval failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "6") {
+		t.Errorf("expected eval result 6, got:\n%s", out)
+	}
+
+	// 4. Continue through normal process termination.
+	out, err = env.run("continue")
+	if err != nil {
+		t.Fatalf("continue failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Program terminated") {
+		t.Errorf("expected terminated, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Result: 3") {
+		t.Errorf("expected program output, got:\n%s", out)
+	}
+}
+
 // --- Rust tests ---
 
 // TestE2E_DebugRust runs a full Rust debug session via lldb-dap: debug → step → eval → continue → stop.

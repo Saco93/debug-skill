@@ -5,7 +5,7 @@
 **dap-cli** (`dap`) is a CLI debugging tool for AI agents. It wraps the Debug Adapter Protocol (DAP) behind a simple CLI that agents call via Bash. A background daemon holds the stateful debug session; the CLI sends ephemeral commands via Unix socket.
 
 **Primary users**: AI coding agents (Claude Code, Cursor, etc.)
-**Supported languages**: Python (debugpy), Go (dlv), Node.js/TypeScript (js-debug), Rust/C/C++ (lldb-dap) — all via DAP backends
+**Supported languages**: Python (debugpy), Go (dlv), Node.js/TypeScript (js-debug), Rust/C/C++ (lldb-dap), C# (netcoredbg) — all via DAP backends
 
 Remember to format the code with `go fmt ./...`
 
@@ -47,7 +47,7 @@ Read `claudedocs/` for full context — these are the source of truth for archit
 
 - **Auto-Context**: Every execution command (`debug`, `step`, `continue`) blocks until stopped, then returns full context (location + source + locals + stack + output). No follow-up calls needed.
 - **Invisible Daemon**: Background process is an implementation detail. `dap debug` auto-starts it; `dap stop` kills it. No user-facing daemon management.
-- **Backend Abstraction**: Pluggable debug adapters (debugpy, dlv, js-debug, lldb-dap) behind a common interface. See `claudedocs/design.md`.
+- **Backend Abstraction**: Pluggable debug adapters (debugpy, dlv, js-debug, lldb-dap, netcoredbg) behind a common interface. See `claudedocs/design.md`.
 - **Multi-Session**: `--session <name>` maps to independent daemon + socket (`~/.dap-cli/<name>.sock`). Default session = `"default"`. Idle timeout (10 min) prevents orphan daemons.
 - **Length-prefixed JSON IPC**: CLI ↔ daemon communication over Unix socket. One request, one response per connection.
 

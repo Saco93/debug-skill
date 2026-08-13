@@ -1,12 +1,16 @@
 package dap
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
+
+	godap "github.com/google/go-dap"
 )
 
 func TestOutputBufferBoundedAtWrite(t *testing.T) {
@@ -89,6 +93,42 @@ func TestTempBinaryCleanup_NilSafe(t *testing.T) {
 	d.stopSession() // should not panic
 }
 
+func TestStopSessionTerminationMode(t *testing.T) {
+	tests := []struct {
+		name              string
+		terminateDebuggee bool
+	}{
+		{name: "launch", terminateDebuggee: true},
+		{name: "attach", terminateDebuggee: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			serverConn, clientConn := net.Pipe()
+			d := &Daemon{
+				client:            newDAPClientFromRWC(clientConn),
+				terminateDebuggee: tt.terminateDebuggee,
+			}
+			result := make(chan bool, 1)
+			go func() {
+				reader := bufio.NewReader(serverConn)
+				message, err := godap.ReadProtocolMessage(reader)
+				if err != nil {
+					result <- !tt.terminateDebuggee
+					return
+				}
+				request, ok := message.(*godap.DisconnectRequest)
+				result <- ok && request.Arguments != nil && request.Arguments.TerminateDebuggee == tt.terminateDebuggee
+				_ = serverConn.Close()
+			}()
+
+			d.stopSession()
+			if !<-result {
+				t.Fatalf("disconnect terminateDebuggee did not equal %v", tt.terminateDebuggee)
+			}
+		})
+	}
+}
+
 func TestStopSessionGracefulShutdown(t *testing.T) {
 	// Process that exits quickly on its own — should not need SIGKILL
 	cmd := exec.Command("sleep", "0")
@@ -169,6 +209,12 @@ func TestParseBreakpointSpec(t *testing.T) {
 			wantLine: 10,
 		},
 		{
+			name:     "Windows drive path",
+			spec:     `C:\src\Program.cs:12`,
+			wantFile: `C:\src\Program.cs`,
+			wantLine: 12,
+		},
+		{
 			name:    "no line",
 			spec:    "app.py",
 			wantErr: true,
@@ -194,7 +240,7 @@ func TestParseBreakpointSpec(t *testing.T) {
 			if bp.Condition != tt.wantCond {
 				t.Errorf("condition = %q, want %q", bp.Condition, tt.wantCond)
 			}
-			if tt.wantFile != "" && bp.File != tt.wantFile {
+			if tt.wantFile != "" && !strings.HasSuffix(bp.File, tt.wantFile) {
 				t.Errorf("file = %q, want suffix %q", bp.File, tt.wantFile)
 			}
 		})

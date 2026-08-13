@@ -8,6 +8,8 @@ coverage.out
 # Test artifacts
 testdata/go/__debug_bin*
 testdata/rust/*.out
+testdata/csharp/bin/
+testdata/csharp/obj/
 
 # python
 .venv

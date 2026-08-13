@@ -12,7 +12,8 @@ Start a debug session. Auto-starts daemon if needed.
 
 - `--attach <host:port>` — Attach to remote DAP server (skips local spawn, requires `--backend`)
 - `--backend <name>` — Debugger backend: `debugpy` (Python), `dlv` (Go), `js-debug` (Node.js/TypeScript), `lldb-dap` (
-  Rust/C/C++)
+  Rust/C/C++), `netcoredbg` or `coreclr` (C#)
+- `--pid <PID>` — Attach to a local process (requires `--backend`)
 - `--break <file:line[:condition]>` — Set initial breakpoint (repeatable). For conditions with spaces, quote the spec: `--break "app.py:42:x > 5"`
 - `--stop-on-entry` — Stop at first line instead of running to breakpoint
 - `--break-on-exception <filter>` — Stop on exception; repeatable. Filter IDs are backend-specific:
@@ -20,6 +21,7 @@ Start a debug session. Auto-starts daemon if needed.
   - `dlv` (Go): `all`, `uncaught`
   - `js-debug` (Node): `all`, `uncaught`
   - `lldb-dap`: `on-throw`, `on-catch`
+  - `netcoredbg` (C#): `all`, `user-unhandled`
 - `--` — Separator for program arguments
 
 **Examples:**
@@ -32,10 +34,16 @@ dap debug --attach localhost:5678 --backend debugpy --break handler.py:15
 dap debug main.go --break main.go:8
 dap debug server.js --break server.js:15
 dap debug hello.rs --break hello.rs:4
+dap debug src/Program.cs --break src/Program.cs:12
+dap debug --pid 12345 --backend netcoredbg
 dap debug app.py -- --config prod.yaml --verbose
 dap debug app.py --break-on-exception raised
 dap debug app.py --break-on-exception uncaught
 ```
+
+C# `.cs` input builds the nearest containing `.csproj` with `dotnet build --configuration Debug`; `.csproj` input
+builds that project. Launch a pre-built managed `.dll` with `--backend netcoredbg`. C# remote DAP attachment through `--attach`
+is not supported because netcoredbg also requires the target process ID; use local `--pid` attachment instead.
 
 **Returns:** Auto-context at first stop point.
 

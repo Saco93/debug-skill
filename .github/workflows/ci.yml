@@ -8,6 +8,8 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'skills/debugging-code/scripts/install-netcoredbg.sh'
+      - 'testdata/csharp/**'
 
 jobs:
   lint:
@@ -56,6 +58,20 @@ jobs:
 
       - name: Install debugpy
         run: pip install debugpy
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install netcoredbg
+        shell: bash
+        run: |
+          if [[ "$(uname -s)-$(uname -m)" == "Darwin-x86_64" ]]; then
+            echo "Skipping netcoredbg: no official macOS amd64 release asset"
+          else
+            bash skills/debugging-code/scripts/install-netcoredbg.sh
+          fi
 
       - name: Unit & E2E tests
         run: go test -v -timeout 300s ./...

@@ -157,12 +157,266 @@ func TestResolvePythonFlag_BareNameNotFound(t *testing.T) {
 	}
 }
 
-// TestDebugpyBackend_SpawnUsesConfiguredPython verifies that debugpyBackend.Python,
-// when set, is the binary invoked by Spawn (rather than falling back to "python3"
-// on PATH). We pass a stub binary that exits immediately; Spawn should attempt to
-// run it, and since it is not a real debugpy, we expect Spawn to fail *after* the
-// stub runs. Failure mode diagnoses whether the configured binary was actually
-// used.
+func TestDetectBackend_CSharp(t *testing.T) {
+	for _, program := range []string{"Program.cs", "Sample.csproj"} {
+		backend := DetectBackend(program)
+		if _, ok := backend.(*netcoredbgBackend); !ok {
+			t.Errorf("DetectBackend(%s) = %T, want *netcoredbgBackend", program, backend)
+		}
+	}
+}
+
+func TestGetBackendByName_NetcoredbgAliases(t *testing.T) {
+	for _, name := range []string{"netcoredbg", "coreclr"} {
+		backend, err := GetBackendByName(name)
+		if err != nil {
+			t.Fatalf("GetBackendByName(%q): %v", name, err)
+		}
+		if _, ok := backend.(*netcoredbgBackend); !ok {
+			t.Errorf("GetBackendByName(%q) = %T, want *netcoredbgBackend", name, backend)
+		}
+	}
+}
+
+func TestFindNetcoredbg_EnvironmentOverride(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "netcoredbg")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	if err := os.WriteFile(binary, []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DAP_NETCOREDBG_PATH", binary)
+
+	if got := FindNetcoredbg(); got != binary {
+		t.Fatalf("FindNetcoredbg() = %q, want %q", got, binary)
+	}
+}
+
+func TestNetcoredbgBackend_Metadata(t *testing.T) {
+	backend := &netcoredbgBackend{}
+	if got := backend.TransportMode(); got != "stdio" {
+		t.Errorf("TransportMode() = %q, want stdio", got)
+	}
+	if got := backend.AdapterID(); got != "coreclr" {
+		t.Errorf("AdapterID() = %q, want coreclr", got)
+	}
+	if got := backend.StopOnEntryBreakpoint(); got != "" {
+		t.Errorf("StopOnEntryBreakpoint() = %q, want empty", got)
+	}
+}
+
+func TestNetcoredbgBackend_LaunchArgsDLL(t *testing.T) {
+	dll := filepath.Join(t.TempDir(), "Sample.dll")
+	if err := os.WriteFile(dll, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := &netcoredbgBackend{}
+	launchArgs, cleanup, err := backend.LaunchArgs(dll, true, []string{"one", "two"})
+	if err != nil {
+		t.Fatalf("LaunchArgs: %v", err)
+	}
+	if cleanup != nil {
+		t.Error("LaunchArgs returned unexpected cleanup function")
+	}
+	if got := launchArgs["program"]; got != dll {
+		t.Errorf("program = %q, want %q", got, dll)
+	}
+	if got := launchArgs["cwd"]; got != filepath.Dir(dll) {
+		t.Errorf("cwd = %q, want %q", got, filepath.Dir(dll))
+	}
+	if got := launchArgs["stopAtEntry"]; got != true {
+		t.Errorf("stopAtEntry = %v, want true", got)
+	}
+	if got := launchArgs["args"]; !equalStrings(got, []string{"one", "two"}) {
+		t.Errorf("args = %#v, want [one two]", got)
+	}
+}
+
+func TestNetcoredbgBackend_LaunchArgsProject(t *testing.T) {
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not installed")
+	}
+
+	root := t.TempDir()
+	project := filepath.Join(root, "Sample.csproj")
+	csproj := `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+`
+	if err := os.WriteFile(project, []byte(csproj), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Program.cs"), []byte("System.Console.WriteLine(42);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	launchArgs, _, err := (&netcoredbgBackend{}).LaunchArgs(project, false, nil)
+	if err != nil {
+		t.Fatalf("LaunchArgs: %v", err)
+	}
+	target, ok := launchArgs["program"].(string)
+	if !ok || filepath.Ext(target) != ".dll" {
+		t.Fatalf("program = %#v, want built .dll path", launchArgs["program"])
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("built target %q: %v", target, err)
+	}
+}
+
+func TestNetcoredbgBackend_LaunchArgsBuildsContainingProject(t *testing.T) {
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not installed")
+	}
+
+	root := t.TempDir()
+	project := filepath.Join(root, "Sample.csproj")
+	sourceDir := filepath.Join(root, "Features")
+	if err := os.MkdirAll(sourceDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(sourceDir, "Program.cs")
+	csproj := `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+`
+	if err := os.WriteFile(project, []byte(csproj), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("System.Console.WriteLine(42);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := &netcoredbgBackend{}
+	launchArgs, cleanup, err := backend.LaunchArgs(source, false, nil)
+	if err != nil {
+		t.Fatalf("LaunchArgs: %v", err)
+	}
+	if cleanup != nil {
+		t.Error("LaunchArgs returned unexpected cleanup function")
+	}
+	target, ok := launchArgs["program"].(string)
+	if !ok {
+		t.Fatalf("program = %#v, want string", launchArgs["program"])
+	}
+	if filepath.Ext(target) != ".dll" {
+		t.Errorf("program = %q, want a .dll", target)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("built target %q: %v", target, err)
+	}
+	if got := launchArgs["cwd"]; got != root {
+		t.Errorf("cwd = %q, want %q", got, root)
+	}
+}
+
+func TestNetcoredbgBackend_CSharpSourceRequiresProject(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "Program.cs")
+	if err := os.WriteFile(source, []byte("Console.WriteLine(42);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := (&netcoredbgBackend{}).LaunchArgs(source, false, nil)
+	if err == nil || !strings.Contains(err.Error(), "containing .csproj") {
+		t.Fatalf("LaunchArgs error = %v, want containing .csproj error", err)
+	}
+}
+
+func TestNetcoredbgBackend_RejectsLibraryProject(t *testing.T) {
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not installed")
+	}
+
+	root := t.TempDir()
+	project := filepath.Join(root, "Library.csproj")
+	csproj := `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+</Project>
+`
+	if err := os.WriteFile(project, []byte(csproj), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Library.cs"), []byte("public class Library {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := (&netcoredbgBackend{}).LaunchArgs(project, false, nil)
+	if err == nil || !strings.Contains(err.Error(), "OutputType") {
+		t.Fatalf("LaunchArgs error = %v, want OutputType error", err)
+	}
+}
+
+func TestNetcoredbgBackend_LaunchArgsMultiTargetProject(t *testing.T) {
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not installed")
+	}
+
+	root := t.TempDir()
+	project := filepath.Join(root, "Multi.csproj")
+	csproj := `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+  </PropertyGroup>
+</Project>
+`
+	if err := os.WriteFile(project, []byte(csproj), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Program.cs"), []byte("System.Console.WriteLine(42);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	launchArgs, _, err := (&netcoredbgBackend{}).LaunchArgs(project, false, nil)
+	if err != nil {
+		t.Fatalf("LaunchArgs: %v", err)
+	}
+	target, ok := launchArgs["program"].(string)
+	if !ok || !strings.Contains(target, filepath.Join("net9.0", "Multi.dll")) {
+		t.Fatalf("program = %#v, want first target framework output", launchArgs["program"])
+	}
+}
+
+func TestNetcoredbgBackend_PIDAttachArgs(t *testing.T) {
+	args, err := (&netcoredbgBackend{}).PIDAttachArgs(1234)
+	if err != nil {
+		t.Fatalf("PIDAttachArgs: %v", err)
+	}
+	if got := args["processId"]; got != 1234 {
+		t.Errorf("processId = %v, want 1234", got)
+	}
+}
+
+func TestNetcoredbgBackend_RemoteAttachUnsupported(t *testing.T) {
+	_, err := (&netcoredbgBackend{}).RemoteAttachArgs("localhost", 4711)
+	if err == nil || !strings.Contains(err.Error(), "--pid") {
+		t.Fatalf("RemoteAttachArgs error = %v, want guidance to use --pid", err)
+	}
+}
+
+func equalStrings(got any, want []string) bool {
+	values, ok := got.([]string)
+	if !ok || len(values) != len(want) {
+		return false
+	}
+	for i := range values {
+		if values[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestDebugpyBackend_SpawnUsesConfiguredPython verifies that debugpyBackend.python,
+// when set, is the binary invoked by Spawn rather than "python3" from PATH.
 func TestDebugpyBackend_SpawnUsesConfiguredPython(t *testing.T) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "my-python")

@@ -62,6 +62,37 @@ After Homebrew install, ensure the Homebrew `llvm` bin is on your PATH (e.g. `ex
 
 ---
 
+## C# — netcoredbg
+
+C# debugging requires the .NET SDK and Samsung's MIT-licensed `netcoredbg` adapter.
+
+**Check:** `netcoredbg --version`, or `~/.dap-cli/netcoredbg/netcoredbg --version`
+
+**Install on Linux amd64/arm64 or macOS arm64:**
+
+```bash
+bash scripts/install-netcoredbg.sh
+```
+
+The installer downloads the pinned, SHA-256-verified netcoredbg 3.2.0-1092 release into
+`~/.dap-cli/netcoredbg/`, which `dap` discovers automatically. To use another installation, put `netcoredbg` on
+`PATH` or set
+`DAP_NETCOREDBG_PATH=/absolute/path/to/netcoredbg`.
+
+The official release currently provides Linux amd64/arm64, macOS arm64, and Windows x64 assets. The bundled shell
+installer handles Linux and macOS; Windows users can extract `netcoredbg-win64.zip` and set `DAP_NETCOREDBG_PATH`.
+
+For source input, `dap debug Program.cs` finds the nearest containing `.csproj`, runs a Debug build, and launches its
+MSBuild `TargetPath`. You can also pass the `.csproj` directly, or launch a pre-built managed `.dll` with
+`--backend netcoredbg`. Use
+`--break-on-exception all` or `--break-on-exception user-unhandled` for managed exception breakpoints.
+
+---
+
 ## Known Gotchas
 
 - **lldb-dap on macOS**: The version bundled with Xcode Command Line Tools (v17) lacks the `--connection` flag that `dap` requires. Use the Homebrew `llvm` package (v18+) instead.
+- **C# source without a project**: `netcoredbg` launches compiled assemblies. Put the source in a `.csproj`, pass a
+  `.csproj`, or build a managed `.dll` and pass it with `--backend netcoredbg`.
+- **C# remote attach**: `dap debug --attach` does not carry the target PID required by netcoredbg. Use local
+  `dap debug --pid <PID> --backend netcoredbg`.

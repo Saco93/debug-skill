@@ -26,7 +26,7 @@ dap <command>  (cobra CLI, thin client)
      |
      | TCP or stdio (DAP protocol via google/go-dap)
      v
-  Debug Adapter  (debugpy / dlv / js-debug / lldb-dap)
+  Debug Adapter  (debugpy / dlv / js-debug / lldb-dap / netcoredbg)
      |
      v
   Target Process  (local or remote/container)
@@ -94,7 +94,7 @@ AdapterID() string
 // Build DAP launch argument map. Returns cleanup func for temp binaries (Go, Rust/C/C++ compilation).
 LaunchArgs(program string, stopOnEntry bool, args []string) (map[string]any, func(), error)
 // Build DAP attach argument maps
-AttachArgs(pid int) (map[string]any, error)
+PIDAttachArgs(pid int) (map[string]any, error)
 RemoteAttachArgs(host string, port int) (map[string]any, error)
 // StopOnEntryBreakpoint returns a function name for stop-on-entry.
 // If empty, native stopOnEntry is used. (e.g. dlv returns "main.main")
@@ -114,6 +114,13 @@ Multi-session architecture — handles `StartDebuggingRequest` reverse request t
 
 **lldb-dap backend** (Rust/C/C++): spawns `lldb-dap --connection listen://127.0.0.1:PORT`, connects via TCP. Compiles
 Rust source to temp binary before launch. Native `stopOnEntry` works.
+
+**netcoredbg backend** (C#): spawns `netcoredbg --interpreter=vscode`, connects over stdio, and uses the
+`coreclr` adapter ID. For `.cs` input, it finds the nearest containing `.csproj`; for `.csproj` input, it uses that
+project directly. It runs `dotnet build --configuration Debug` and resolves MSBuild's `TargetPath` before launch.
+Pre-built managed `.dll` inputs launch directly when `--backend netcoredbg` selects the backend explicitly. Local PID
+attachment uses DAP `processId`. The current remote
+`--attach host:port` flow cannot provide netcoredbg's required target PID and therefore returns explicit guidance.
 
 ## Daemon Architecture
 

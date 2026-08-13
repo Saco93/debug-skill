@@ -6,13 +6,14 @@
 debug-skill/
 ├── cmd/dap/main.go           Entry point
 ├── backend.go                Backend interface + debugpy/dlv/js-debug/lldb-dap implementations
+├── backend_netcoredbg.go     C# backend + .NET project build/output resolution
 ├── cli.go                    Cobra commands → daemon IPC calls
 ├── context.go                Auto-context aggregation (stack+vars+source+output)
 ├── context_test.go
 ├── daemon.go                 Daemon: socket server, async event loop, session mgmt, idle timeout
 ├── daemon_test.go
 ├── dap_client.go             DAP protocol client (built on google/go-dap)
-├── e2e_test.go               E2e tests (Python, Go, Rust, Node.js, remote attach, multi-session)
+├── e2e_test.go               E2e tests (Python, Go, Rust, Node.js, C#, remote attach, multi-session)
 ├── format.go                 Text + JSON output formatting
 ├── format_test.go
 ├── platform_unix.go          Unix-specific SysProcAttr for daemon
@@ -23,7 +24,8 @@ debug-skill/
 │   ├── python/simple.py      Python test script
 │   ├── go/hello.go           Go test script
 │   ├── node/simple.js        Node.js test script
-│   └── rust/hello.rs         Rust test script
+│   ├── rust/hello.rs         Rust test script
+│   └── csharp/               C# project and source fixture
 ├── claudedocs/               Design docs (source of truth)
 ├── go.mod
 ├── go.sum
@@ -54,7 +56,7 @@ type Backend interface {
     TransportMode() string
     AdapterID() string
     LaunchArgs(program string, stopOnEntry bool, args []string) (map[string]any, func(), error)
-    AttachArgs(pid int) (map[string]any, error)
+    PIDAttachArgs(pid int) (map[string]any, error)
     RemoteAttachArgs(host string, port int) (map[string]any, error)
     StopOnEntryBreakpoint() string
 }
@@ -66,6 +68,7 @@ Implementations:
 - `delveBackend` — Go (dlv), compiles source to temp binary
 - `jsDebugBackend` — Node.js/TypeScript (@vscode/js-debug), multi-session architecture
 - `lldbBackend` — Rust/C/C++ (lldb-dap), compiles source to temp binary
+- `netcoredbgBackend` — C# (netcoredbg), builds a containing `.csproj` and launches its Debug `TargetPath`
 
 ## Phases
 
@@ -95,17 +98,16 @@ Implementations:
 16. Idle timeout — auto-exit after 10 min of inactivity
 17. E2e tests (multi-session, idle timeout)
 
-### Phase 4: Future
+### Phase 4: C# backend ✅
 
-18. `dap break add/remove/list/clear` — runtime breakpoint management ✅
-19. `dap set` — variable modification
-20. `dap pause` — halt running program
-21. `dap restart` — restart debug session
-22. `dap continue --to file:line` — run to location
-23. `dap disassemble` — view machine code
-24. Skill file (`SKILL.md`) — debugging methodology for agents
-25. Shell completions
-26. GitHub Actions CI
+18. netcoredbg backend (C#) — `.cs`/`.csproj` auto-detection and explicit managed `.dll` launch support
+19. Local C# PID attach argument support and C# launch E2e coverage
+
+### Phase 5: Future
+
+20. `dap set` — variable modification
+21. `dap disassemble` — view machine code
+22. Shell completions
 
 ## Testing Strategy
 
@@ -114,4 +116,4 @@ Implementations:
 - **Integration tests**: Real debug adapter processes, full DAP handshake
 - **E2e tests**: Build binary, run full CLI flow against all backends
 - **Test fixtures**: `testdata/python/simple.py`, `testdata/go/hello.go`, `testdata/node/simple.js`,
-  `testdata/rust/hello.rs`
+  `testdata/rust/hello.rs`, `testdata/csharp/Program.cs`
